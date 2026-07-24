@@ -2904,12 +2904,18 @@ Ketik menu yang kamu inginkan.`;
             
             if (!answer) {
                 try {
-                    const textRes = await axios.get('https://text.pollinations.ai/'+encodeURIComponent(query), {
-                        timeout: 10000,
-                        headers: { 'User-Agent': 'Mozilla/5.0' }
+                    const aiRes = await axios.post('https://text.pollinations.ai/openai', {
+                        model: "openai",
+                        messages: [
+                            { role: "system", content: systemPrompt },
+                            { role: "user", content: query }
+                        ]
+                    }, {
+                        timeout: 15000,
+                        headers: { 'Content-Type': 'application/json' }
                     });
-                    if (textRes.data) {
-                        answer = typeof textRes.data === 'string' ? textRes.data : JSON.stringify(textRes.data);
+                    if (aiRes.data && aiRes.data.choices && aiRes.data.choices[0] && aiRes.data.choices[0].message) {
+                        answer = aiRes.data.choices[0].message.content;
                     }
                 } catch (e2) {
                     console.error("Pollinations Text error:", e2.message);
@@ -2963,29 +2969,32 @@ Ketik menu yang kamu inginkan.`;
           const removeBgApiKey = process.env.REMOVEBG_API_KEY;
           let buffer;
           
-          if (!removeBgApiKey) {
-             return await this.sock.sendMessage(jid, { text: "❌ *Fitur hapusbgfoto dinonaktifkan.*\n\nKarena keterbatasan memori server (Railway), fitur ini membutuhkan *REMOVEBG_API_KEY*.\n\nCara mendapatkan:\n1. Daftar di https://www.remove.bg/api\n2. Dapatkan API Key gratis (50 foto/bulan)\n3. Tambahkan di Environment Variables Railway sebagai `REMOVEBG_API_KEY`." }, { quoted: msg });
+          if (removeBgApiKey) {
+             const FormData = require('form-data');
+             const formData = new FormData();
+             formData.append('size', 'auto');
+             formData.append('image_file', Buffer.from(media), 'image.jpg');
+             const bgRes = await axios.post('https://api.remove.bg/v1.0/removebg', formData, {
+                 headers: {
+                     ...formData.getHeaders(),
+                     'X-Api-Key': removeBgApiKey
+                 },
+                 responseType: 'arraybuffer'
+             });
+             buffer = Buffer.from(bgRes.data);
+          } else {
+             // Fallback to local
+             await this.sock.sendMessage(jid, { text: "⏳ *Sedang memproses...* (Menggunakan AI Lokal, mungkin memakan waktu lebih lama di Railway)" }, { quoted: msg });
+             const { removeBackground } = require('@imgly/background-removal-node');
+             const blob = new Blob([media], { type: 'image/jpeg' });
+             const resultBlob = await removeBackground(blob);
+             buffer = Buffer.from(await resultBlob.arrayBuffer());
           }
-          
-          const FormData = require('form-data');
-          const formData = new FormData();
-          formData.append('size', 'auto');
-          formData.append('image_file', Buffer.from(media), 'image.jpg');
-          
-          const bgRes = await axios.post('https://api.remove.bg/v1.0/removebg', formData, {
-              headers: {
-                  ...formData.getHeaders(),
-                  'X-Api-Key': removeBgApiKey
-              },
-              responseType: 'arraybuffer'
-          });
-          buffer = Buffer.from(bgRes.data);
-
           await this.sock.sendMessage(jid, { image: buffer, caption: "🖼️ *Background berhasil dihapus!*" }, { quoted: msg });
           await this.sock.sendMessage(jid, { react: { text: "✅", key: msg.key } });
       } catch (e) {
          console.error("hapusbgfoto err:", e);
-         await this.sock.sendMessage(jid, { text: "❌ *Gagal memproses gambar atau server sedang sibuk (sedang mengunduh model AI).* Coba lagi dalam 1 menit." }, { quoted: msg });
+         await this.sock.sendMessage(jid, { text: "❌ *Gagal memproses gambar.*\n\nJika RAM habis, pastikan kamu menambahkan REMOVEBG_API_KEY (Gratis dari remove.bg) di setelan Railway." }, { quoted: msg });
          await this.sock.sendMessage(jid, { react: { text: "❌", key: msg.key } });
       }
     } else if (body.startsWith(".imgai ") || body.startsWith("imgai ") ||
@@ -4780,10 +4789,10 @@ Link referensi: ${randomItem.link}` }, { quoted: msg });
                <rect width="600" height="150" rx="30" fill="rgba(250, 250, 250, 0.95)" stroke="#ddd" stroke-width="2"/>
                <rect x="25" y="25" width="40" height="40" rx="10" fill="#25D366" />
                <path d="M45,35 L45,55 M35,45 L55,45" stroke="white" stroke-width="4" stroke-linecap="round"/>
-               <text x="80" y="52" font-family="Liberation Sans, sans-serif" font-size="22" font-weight="bold" fill="#555" letter-spacing="1">WHATSAPP</text>
-               <text x="530" y="52" font-family="Liberation Sans, sans-serif" font-size="20" fill="#888">now</text>
-               <text x="25" y="95" font-family="Liberation Sans, sans-serif" font-size="28" font-weight="bold" fill="#000">${safePushName}</text>
-               <text x="25" y="130" font-family="Liberation Sans, sans-serif" font-size="24" fill="#333">${safeText}</text>
+               ${genTextPath("WHATSAPP", 80, 25, 22, "#555", true)}
+               ${genTextPath("now", 530, 25, 20, "#888", false)}
+               ${genTextPath(safePushName, 25, 65, 28, "#000", true)}
+               ${genTextPath(safeText, 25, 100, 24, "#333", false)}
              </svg>`;
              
              const bgBuffer = Buffer.from(svgMeme);
